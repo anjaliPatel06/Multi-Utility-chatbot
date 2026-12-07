@@ -389,9 +389,16 @@ class MCPConnectionManager:
                 "args": resolved_args,
                 "cwd": str(expanded.get("cwd") or BASE_DIR),
             }
-            if expanded.get("env"):
+            is_python_stdio = raw_cmd in ("python", "python3", "sys.executable")
+            if expanded.get("env") or is_python_stdio:
                 merged_env = dict(os.environ)
-                merged_env.update({str(k): str(v) for k, v in expanded["env"].items()})
+                if expanded.get("env"):
+                    merged_env.update({str(k): str(v) for k, v in expanded["env"].items()})
+                if is_python_stdio:
+                    pp_entries = [str(p) for p in sys.path if p]
+                    if merged_env.get("PYTHONPATH"):
+                        pp_entries.extend(merged_env["PYTHONPATH"].split(os.pathsep))
+                    merged_env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(pp_entries))
                 conn["env"] = merged_env
             return conn
 
