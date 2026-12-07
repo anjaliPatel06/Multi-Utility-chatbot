@@ -206,15 +206,33 @@ class SecurityHardeningMiddleware(BaseHTTPMiddleware):
         except Exception as exc:
             response = JSONResponse({"error": scrub_secrets(type(exc).__name__)}, status_code=500)
 
-        return self._attach_headers(response)
+        return self._attach_headers(response, path=path)
 
     @staticmethod
-    def _attach_headers(response: Any) -> Any:
+    def _attach_headers(response: Any, path: str = "") -> Any:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-        response.headers.setdefault("Cache-Control", "no-store")
-        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        content_type = str(response.headers.get("content-type") or "").lower()
+        is_frontend_asset = (
+            path.startswith("/assets/")
+            or content_type.startswith("text/html")
+            or content_type.startswith("text/css")
+            or content_type.startswith("text/javascript")
+            or content_type.startswith("application/javascript")
+        )
+        if is_frontend_asset:
+            response.headers.setdefault(
+                "Cache-Control",
+                "public, max-age=31536000, immutable" if path.startswith("/assets/") else "no-cache",
+            )
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'",
+            )
+        else:
+            response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         response.headers.setdefault("X-XSS-Protection", "0")
         return response
 
