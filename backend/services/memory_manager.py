@@ -37,9 +37,9 @@ if not logger.handlers:
     logger.addHandler(_handler)
 logger.setLevel(logging.INFO)
 
-from backend.paths import ROOT_DIR as BASE_DIR
-DEFAULT_MEMORY_DB_PATH = BASE_DIR / "chatbot.db"
-DEFAULT_MEMORY_STORE_DIR = BASE_DIR / "memory_stores"
+from backend.paths import ROOT_DIR as BASE_DIR, WRITABLE_DIR
+DEFAULT_MEMORY_DB_PATH = WRITABLE_DIR / "chatbot.db"
+DEFAULT_MEMORY_STORE_DIR = WRITABLE_DIR / "memory_stores"
 
 MemoryCategory = Literal[
     "User Preferences",

@@ -133,6 +133,12 @@ def _allowed_cors_origins() -> list[str]:
         "http://localhost:8501,http://127.0.0.1:8501,http://localhost:5173,http://127.0.0.1:5173",
     ).strip()
     origins = [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
+    for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        host = (os.getenv(env_key) or "").strip().removeprefix("https://").removeprefix("http://").strip("/")
+        if host:
+            origin = f"https://{host}"
+            if origin not in origins:
+                origins.append(origin)
     return origins or ["http://localhost:8501", "http://localhost:5173"]
 
 

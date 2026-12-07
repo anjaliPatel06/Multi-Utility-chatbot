@@ -34,8 +34,8 @@ if not logger.handlers:
     logger.addHandler(_handler)
 logger.setLevel(logging.INFO)
 
-from backend.paths import ROOT_DIR as BASE_DIR
-DEFAULT_OBS_DB_PATH = BASE_DIR / "chatbot.db"
+from backend.paths import ROOT_DIR as BASE_DIR, WRITABLE_DIR
+DEFAULT_OBS_DB_PATH = WRITABLE_DIR / "chatbot.db"
 
 ExecutionStatus = Literal[
     "SUCCESS",

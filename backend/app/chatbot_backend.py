@@ -102,16 +102,16 @@ from backend.services.security import (
     wrap_untrusted_content,
 )
 
-from backend.paths import ROOT_DIR as BASE_DIR
+from backend.paths import IS_VERCEL, ROOT_DIR as BASE_DIR, WRITABLE_DIR
 
 load_dotenv(BASE_DIR / ".env")
 security_config_status = validate_security_config()
 
-VECTOR_STORE_DIR = BASE_DIR / "vector_stores"
-DATA_STORE_DIR = BASE_DIR / "data_stores"
-MEMORY_STORE_DIR = BASE_DIR / "memory_stores"
-MCP_CONFIG_PATH = BASE_DIR / "mcp_servers.json"
-DB_PATH = BASE_DIR / "chatbot.db"
+VECTOR_STORE_DIR = WRITABLE_DIR / "vector_stores"
+DATA_STORE_DIR = WRITABLE_DIR / "data_stores"
+MEMORY_STORE_DIR = WRITABLE_DIR / "memory_stores"
+MCP_CONFIG_PATH = (WRITABLE_DIR / "mcp_servers.json") if IS_VERCEL else (BASE_DIR / "mcp_servers.json")
+DB_PATH = WRITABLE_DIR / "chatbot.db"
 
 MAX_SINGLE_TOOL_STEPS = 2
 MAX_MULTI_STEP_ITERATIONS = 5
@@ -177,8 +177,40 @@ def invoke_resilient_llm(
     )
 
 
+def _build_hash_embeddings() -> Any:
+    """Lightweight dependency-free fallback embeddings for serverless runtimes without torch."""
+    import hashlib
+    import math
+    from langchain_core.embeddings import Embeddings
+
+    class _HashEmbeddings(Embeddings):
+        dim: int = 384
+
+        def _embed(self, text: str) -> List[float]:
+            vec = [0.0] * self.dim
+            cleaned = (text or "").lower()
+            tokens = re.findall(r"[a-z0-9_]+", cleaned)
+            grams = tokens + [cleaned[i : i + 3] for i in range(max(0, len(cleaned) - 2))]
+            for tok in grams or [""]:
+                digest = hashlib.blake2b(tok.encode("utf-8", errors="ignore"), digest_size=8).digest()
+                h = int.from_bytes(digest, "little")
+                idx = h % self.dim
+                sign = 1.0 if ((h >> 12) & 1) == 0 else -1.0
+                vec[idx] += sign
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            return [v / norm for v in vec]
+
+        def embed_documents(self, texts: List[str]) -> List[List[float]]:
+            return [self._embed(t) for t in texts]
+
+        def embed_query(self, text: str) -> List[float]:
+            return self._embed(text)
+
+    return _HashEmbeddings()
+
+
 def get_embeddings() -> Any:
-    """Lazily load HuggingFace embeddings with an offline cache fallback."""
+    """Lazily load HuggingFace embeddings with offline and lightweight serverless fallbacks."""
     global _EMBEDDINGS
     if _EMBEDDINGS is not None:
         return _EMBEDDINGS
@@ -186,17 +218,20 @@ def get_embeddings() -> Any:
     with _EMBEDDINGS_LOCK:
         if _EMBEDDINGS is not None:
             return _EMBEDDINGS
-        from langchain_huggingface import HuggingFaceEmbeddings
-
         try:
-            _EMBEDDINGS = HuggingFaceEmbeddings(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
+            from langchain_huggingface import HuggingFaceEmbeddings
+
+            try:
+                _EMBEDDINGS = HuggingFaceEmbeddings(
+                    model_name="sentence-transformers/all-MiniLM-L6-v2"
+                )
+            except Exception:
+                _EMBEDDINGS = HuggingFaceEmbeddings(
+                    model_name="sentence-transformers/all-MiniLM-L6-v2",
+                    model_kwargs={"local_files_only": True},
+                )
         except Exception:
-            _EMBEDDINGS = HuggingFaceEmbeddings(
-                model_name="sentence-transformers/all-MiniLM-L6-v2",
-                model_kwargs={"local_files_only": True},
-            )
+            _EMBEDDINGS = _build_hash_embeddings()
         return _EMBEDDINGS
 
 

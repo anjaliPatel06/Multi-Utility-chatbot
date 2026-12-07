@@ -1,0 +1,8 @@
+-r requirements.txt
+
+# Optional local ML embeddings / reranker & legacy Streamlit UI
+langchain-huggingface
+sentence-transformers
+torch
+torchvision
+streamlit

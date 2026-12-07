@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import threading
 import time
@@ -42,9 +43,9 @@ if not logger.handlers:
     logger.addHandler(_handler)
 logger.setLevel(logging.INFO)
 
-from backend.paths import ROOT_DIR as BASE_DIR
+from backend.paths import IS_VERCEL, ROOT_DIR as BASE_DIR, WRITABLE_DIR
 load_dotenv(BASE_DIR / ".env", override=False)
-DEFAULT_MCP_CONFIG_PATH = BASE_DIR / "mcp_servers.json"
+DEFAULT_MCP_CONFIG_PATH = (WRITABLE_DIR / "mcp_servers.json") if IS_VERCEL else (BASE_DIR / "mcp_servers.json")
 
 SUPPORTED_TRANSPORTS = (
     "stdio",
@@ -303,8 +304,20 @@ class MCPConnectionManager:
 
     def load_config(self) -> Dict[str, Any]:
         if not self.config_path.exists():
+            seed_path = BASE_DIR / "mcp_servers.json"
+            if self.config_path.resolve() != seed_path.resolve() and seed_path.exists():
+                try:
+                    self.config_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(seed_path, self.config_path)
+                except OSError:
+                    pass
+        if not self.config_path.exists():
             default_cfg = self._default_config_dict()
-            self.config_path.write_text(json.dumps(default_cfg, indent=2), encoding="utf-8")
+            try:
+                self.config_path.parent.mkdir(parents=True, exist_ok=True)
+                self.config_path.write_text(json.dumps(default_cfg, indent=2), encoding="utf-8")
+            except OSError:
+                pass
             return default_cfg
 
         try:
@@ -321,7 +334,11 @@ class MCPConnectionManager:
             "servers": self._raw_configs,
             "tool_permissions": self._tool_permissions,
         }
-        self.config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        try:
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            self.config_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Unable to persist MCP config to %s: %s", self.config_path, exc)
 
     def _normalize_connection(self, spec: Dict[str, Any]) -> Dict[str, Any]:
         """Resolve stdio paths & expand ${ENV_VAR} placeholders at runtime only."""
@@ -330,6 +347,32 @@ class MCPConnectionManager:
 
         if transport == "stdio":
             raw_cmd = str(expanded.get("command", "python")).strip()
+            raw_args = [str(a) for a in expanded.get("args", [])]
+            if (
+                Path(raw_cmd).name.lower().removesuffix(".exe") == "docker"
+                and any("github-mcp-server" in a for a in raw_args)
+                and (IS_VERCEL or shutil.which(raw_cmd) is None)
+            ):
+                env_map = expanded.get("env") if isinstance(expanded.get("env"), dict) else {}
+                token = str(
+                    env_map.get("GITHUB_PERSONAL_ACCESS_TOKEN")
+                    or os.getenv("GITHUB_PERSONAL_ACCESS_TOKEN")
+                    or ""
+                ).strip()
+                headers: Dict[str, str] = {}
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
+                toolsets = str(env_map.get("GITHUB_TOOLSETS") or "").strip()
+                if toolsets:
+                    headers["X-MCP-Toolsets"] = toolsets
+                readonly = str(env_map.get("GITHUB_READ_ONLY") or "").strip()
+                if readonly:
+                    headers["X-MCP-Readonly"] = readonly
+                return {
+                    "transport": "streamable_http",
+                    "url": os.getenv("GITHUB_MCP_REMOTE_URL", "https://api.githubcopilot.com/mcp/"),
+                    "headers": headers,
+                }
             cmd = (
                 sys.executable
                 if raw_cmd in ("python", "python3", "sys.executable")

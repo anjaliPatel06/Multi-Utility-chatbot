@@ -1,45 +1,39 @@
-# Core
+# Core Web API & Environment
 python-dotenv
 requests
+pydantic
+PyJWT
+jsonschema
+starlette
+uvicorn
 
-# LangChain ecosystem
+# LangChain Ecosystem
 langchain
 langchain-core
 langchain-community
 langchain-text-splitters
 
-# LLM providers
+# LLM Providers
 langchain-groq
-langchain-huggingface
 
 # Data Analysis
 pandas
 openpyxl
+numpy
 
-# Vector DB & Hybrid Search
+# Vector DB, Hybrid Search & RAG
 faiss-cpu
 rank-bm25
-
-# Embeddings
-sentence-transformers
+pypdf
 
 # LangGraph & Observability
 langgraph
-langsmith
-
-# Database checkpoint
-sqlite-utils
-
-# Frontend
-streamlit
-
-# Optional (but needed for PDF handling internally)
-pypdf
-
-torch
-torchvision
 langgraph-checkpoint-sqlite
 langgraph-prebuilt
+langsmith
+sqlite-utils
+
+# Web Search Tool
 ddgs
 
 # MCP

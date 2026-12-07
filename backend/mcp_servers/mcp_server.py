@@ -20,8 +20,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from mcp.server.fastmcp import FastMCP
 import requests
 
-from backend.paths import ROOT_DIR as BASE_DIR
-NOTES_DB_PATH = BASE_DIR / "mcp_notes.db"
+from backend.paths import ROOT_DIR as BASE_DIR, WRITABLE_DIR
+NOTES_DB_PATH = WRITABLE_DIR / "mcp_notes.db"
 
 mcp = FastMCP("multi-utility-mcp")
 
