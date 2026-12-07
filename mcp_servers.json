@@ -1,0 +1,56 @@
+{
+  "servers": {
+    "utility_mcp": {
+      "server_name": "Built-in Utility MCP",
+      "enabled": true,
+      "transport": "stdio",
+      "command": "python",
+      "args": [
+        "backend/mcp_servers/mcp_server.py"
+      ],
+      "description": "Built-in MCP server (date/time, unit converter, persistent notes, Wikipedia summary)",
+      "tool_permissions": {
+        "delete_note": "require_approval"
+      }
+    },
+    "email_mcp": {
+      "server_name": "SMTP Email MCP",
+      "enabled": true,
+      "transport": "stdio",
+      "command": "python",
+      "args": [
+        "backend/mcp_servers/email_mcp_server.py"
+      ],
+      "description": "Real SMTP Email MCP server (send_email requires HITL approval; check_email_configuration is read-only)",
+      "tool_permissions": {
+        "send_email": "require_approval",
+        "check_email_configuration": "allow"
+      }
+    },
+    "github": {
+      "server_name": "GitHub MCP",
+      "enabled": true,
+      "transport": "stdio",
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "-e",
+        "GITHUB_TOOLSETS",
+        "-e",
+        "GITHUB_READ_ONLY",
+        "ghcr.io/github/github-mcp-server"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}",
+        "GITHUB_TOOLSETS": "repos,issues,pull_requests",
+        "GITHUB_READ_ONLY": "true"
+      },
+      "description": "Official GitHub MCP server via Docker (read-only repos, issues, pull requests)"
+    }
+  },
+  "tool_permissions": {}
+}

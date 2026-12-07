@@ -1,0 +1,119 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-canvas: #f8fafc;
+    --bg-surface: #ffffff;
+    --border-subtle: #e2e8f0;
+  }
+
+  .dark {
+    --bg-canvas: #030313;
+    --bg-surface: #16151E;
+    --border-subtle: rgba(228, 122, 198, 0.14);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  }
+}
+
+/* Deep Multi-Stop Cosmos Background (#030215 -> #0C083A -> #0A0635) */
+.dark .bg-cosmos-stage {
+  background-color: #030313;
+  background-image:
+    radial-gradient(ellipse 68% 48% at 52% -5%, rgba(99, 56, 172, 0.28), rgba(12, 8, 58, 0.14) 48%, transparent 72%),
+    radial-gradient(ellipse 52% 40% at 88% 92%, rgba(192, 81, 206, 0.16), rgba(10, 6, 53, 0.12) 50%, transparent 72%),
+    radial-gradient(ellipse 42% 35% at 15% 65%, rgba(27, 14, 69, 0.28), transparent 65%),
+    linear-gradient(
+      160deg,
+      #030215 0%,
+      #030313 10%,
+      #030417 20%,
+      #030419 30%,
+      #04041C 40%,
+      #03061F 50%,
+      #030725 62%,
+      #06072A 72%,
+      #07072F 82%,
+      #0C083A 91%,
+      #0A0635 100%
+    );
+}
+
+html:not(.dark) .bg-cosmos-stage {
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 65% 45% at 55% 0%, rgba(99, 56, 172, 0.08), transparent 65%),
+    radial-gradient(ellipse 45% 35% at 85% 95%, rgba(228, 122, 198, 0.06), transparent 60%);
+}
+
+.glass-panel {
+  @apply rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-xl transition-colors dark:border-white/[0.08] dark:bg-[#04031A]/75 dark:shadow-glass;
+}
+
+.dark .glass-panel:hover {
+  border-color: rgba(192, 81, 206, 0.24);
+}
+
+.gradient-text {
+  background: linear-gradient(95deg, #E47AC6 0%, #C051CE 50%, #6338AC 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Primary Action Button Gradient (#1B0E45 -> #6338AC -> #C051CE -> #E47AC6) */
+.gradient-pill {
+  background: linear-gradient(135deg, #1B0E45 0%, #6338AC 42%, #C051CE 78%, #E47AC6 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 8px 24px -6px rgba(192, 81, 206, 0.45);
+  transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.2s ease;
+}
+
+.gradient-pill:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 10px 28px -5px rgba(228, 122, 198, 0.55);
+}
+
+.gradient-pill:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.nav-active-pill {
+  background: rgba(124, 58, 237, 0.1);
+  border: 1px solid rgba(124, 58, 237, 0.28);
+}
+
+.dark .nav-active-pill {
+  background: linear-gradient(125deg, rgba(27, 14, 69, 0.92) 0%, rgba(99, 56, 172, 0.45) 65%, rgba(192, 81, 206, 0.24) 100%);
+  border: 1px solid rgba(228, 122, 198, 0.34);
+  box-shadow: 0 6px 20px -8px rgba(192, 81, 206, 0.48);
+}
+
+/* Sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(99, 56, 172, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(192, 81, 206, 0.6);
+}

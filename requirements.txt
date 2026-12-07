@@ -12,14 +12,20 @@ langchain-text-splitters
 langchain-groq
 langchain-huggingface
 
-# Vector DB
+# Data Analysis
+pandas
+openpyxl
+
+# Vector DB & Hybrid Search
 faiss-cpu
+rank-bm25
 
 # Embeddings
 sentence-transformers
 
-# LangGraph
+# LangGraph & Observability
 langgraph
+langsmith
 
 # Database checkpoint
 sqlite-utils
@@ -34,4 +40,8 @@ torch
 torchvision
 langgraph-checkpoint-sqlite
 langgraph-prebuilt
--U ddgs
+ddgs
+
+# MCP
+mcp
+langchain-mcp-adapters

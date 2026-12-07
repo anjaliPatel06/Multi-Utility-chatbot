@@ -6,15 +6,38 @@ __pycache__/
 
 # Virtual environment
 venv/
+.venv/
 .env/
 
-# Environment variables
+# Environment variables (keep .env.example template)
 .env
+.env.*
+!.env.example
+
+# Node / React frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+*.tsbuildinfo
 
 # Database files
 *.db
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite3
+
+# Persisted RAG vector stores, tabular datasets & long-term memory vectors
+vector_stores/
+data_stores/
+memory_stores/
+rag_stores/
+
+# Test & coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
 
 # VS Code settings
 .vscode/
