@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "cd frontend && npm install && npm run build -- --outDir ../public --emptyOutDir",
+  "buildCommand": "cd frontend && npm install && npm run build && rm -rf ../public && cp -r dist ../public",
   "functions": {
     "api/index.py": {
       "maxDuration": 300,

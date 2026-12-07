@@ -1821,14 +1821,28 @@ async def chat_stream_endpoint(request: Request):
     )
 
 
-async def spa_fallback_endpoint(request: Request) -> Any:
-    """Serve built React SPA index.html / assets when deployed alongside Python API."""
+async def spa_index_endpoint(request: Request) -> Any:
+    """Serve built React SPA index.html at root when deployed alongside Python API."""
+    for base in (_REPO_ROOT / "frontend" / "dist", _REPO_ROOT / "public"):
+        index_file = base / "index.html"
+        if index_file.is_file():
+            return FileResponse(str(index_file))
+    return JSONResponse({"error": "Not Found"}, status_code=404)
+
+
+async def spa_404_handler(request: Request, exc: Exception) -> Any:
+    """Serve React SPA assets/index.html for non-API 404 GET requests while preserving 405s."""
     req_path = request.url.path.lstrip("/")
     api_prefixes = ("api/", "auth/", "mcp/", "agents/", "health")
-    if req_path == "api" or req_path in ("auth", "mcp", "agents") or req_path.startswith(api_prefixes):
+    if (
+        request.method not in ("GET", "HEAD")
+        or req_path == "api"
+        or req_path in ("auth", "mcp", "agents")
+        or req_path.startswith(api_prefixes)
+    ):
         return JSONResponse({"error": "Not Found"}, status_code=404)
 
-    for base in (_REPO_ROOT / "public", _REPO_ROOT / "frontend" / "dist"):
+    for base in (_REPO_ROOT / "frontend" / "dist", _REPO_ROOT / "public"):
         if not base.is_dir():
             continue
         base_resolved = base.resolve()
@@ -1905,10 +1919,9 @@ def create_mcp_app(
         Route("/api/threads/{thread_id}/messages", get_thread_messages_endpoint, methods=["GET"]),
         Route("/api/chat", chat_sync_endpoint, methods=["POST"]),
         Route("/api/chat/stream", chat_stream_endpoint, methods=["POST"]),
-        Route("/", spa_fallback_endpoint, methods=["GET"]),
-        Route("/{full_path:path}", spa_fallback_endpoint, methods=["GET"]),
+        Route("/", spa_index_endpoint, methods=["GET"]),
     ]
-    application = Starlette(routes=routes)
+    application = Starlette(routes=routes, exception_handlers={404: spa_404_handler})
     application.add_middleware(SecurityHardeningMiddleware)
     application.add_middleware(
         CORSMiddleware,
