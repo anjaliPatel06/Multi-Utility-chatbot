@@ -27,7 +27,7 @@ from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 from backend.app.chatbot_backend import (
@@ -1821,6 +1821,27 @@ async def chat_stream_endpoint(request: Request):
     )
 
 
+async def spa_fallback_endpoint(request: Request) -> Any:
+    """Serve built React SPA index.html / assets when deployed alongside Python API."""
+    req_path = request.url.path.lstrip("/")
+    api_prefixes = ("api/", "auth/", "mcp/", "agents/", "health")
+    if req_path == "api" or req_path in ("auth", "mcp", "agents") or req_path.startswith(api_prefixes):
+        return JSONResponse({"error": "Not Found"}, status_code=404)
+
+    for base in (_REPO_ROOT / "public", _REPO_ROOT / "frontend" / "dist"):
+        if not base.is_dir():
+            continue
+        base_resolved = base.resolve()
+        if req_path:
+            candidate = (base / req_path).resolve()
+            if str(candidate).startswith(str(base_resolved)) and candidate.is_file():
+                return FileResponse(str(candidate))
+        index_file = base / "index.html"
+        if index_file.is_file():
+            return FileResponse(str(index_file))
+    return JSONResponse({"error": "Not Found"}, status_code=404)
+
+
 def create_mcp_app(
     manager: MCPConnectionManager = mcp_manager,
     mem_manager: MemoryManager = memory_manager,
@@ -1884,6 +1905,8 @@ def create_mcp_app(
         Route("/api/threads/{thread_id}/messages", get_thread_messages_endpoint, methods=["GET"]),
         Route("/api/chat", chat_sync_endpoint, methods=["POST"]),
         Route("/api/chat/stream", chat_stream_endpoint, methods=["POST"]),
+        Route("/", spa_fallback_endpoint, methods=["GET"]),
+        Route("/{full_path:path}", spa_fallback_endpoint, methods=["GET"]),
     ]
     application = Starlette(routes=routes)
     application.add_middleware(SecurityHardeningMiddleware)
