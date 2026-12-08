@@ -222,6 +222,37 @@ class TestIntelligentRouterUnit(unittest.TestCase):
         )
         self.assertEqual(result["route"], "MULTI_STEP_TASK")
 
+    def test_email_draft_with_recipient_and_followup_send_routing(self):
+        from types import SimpleNamespace
+        email_tools = [SimpleNamespace(name="send_email", description="Send email via SMTP")]
+        # Draft WITHOUT explicit recipient stays out of premature send_email execution
+        no_rcpt = router.pre_route_query(
+            "Draft a professional email to a recruiter about an AI/ML internship. Do not send it without my approval.",
+            has_document=True,
+            mcp_tools=email_tools,
+        )
+        self.assertIsNone(no_rcpt)
+
+        # Draft WITH explicit recipient stages straight into send_email HITL
+        with_rcpt = router.pre_route_query(
+            "Draft an email to recruiter@acme.com about AI/ML internship. Do not send without my approval.",
+            has_document=True,
+            mcp_tools=email_tools,
+        )
+        self.assertIsNotNone(with_rcpt)
+        self.assertEqual(with_rcpt["route"], "MCP_TOOL")
+        self.assertEqual(with_rcpt["relevant_mcp_tools"], ["send_email"])
+
+        # Follow-up "Send it to <email>" also routes deterministically to send_email HITL
+        followup = router.pre_route_query(
+            "Send it to recruiter@acme.com",
+            has_document=True,
+            mcp_tools=email_tools,
+        )
+        self.assertIsNotNone(followup)
+        self.assertEqual(followup["route"], "MCP_TOOL")
+        self.assertEqual(followup["relevant_mcp_tools"], ["send_email"])
+
     def test_invalid_and_empty_queries(self):
         mock_llm = MagicMock()
         for q in ("", "   ", "???!!!"):

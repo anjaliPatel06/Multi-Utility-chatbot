@@ -320,9 +320,13 @@ _PERSONAL_MEMORY_RE = re.compile(
 
 _EMAIL_SEND_RE = re.compile(
     r"(?:\b("
-    r"send\s+(?:an?\s+)?(?:e-?mail|mail)|prepare\s+(?:an?\s+)?(?:e-?mail|mail).*?\bsend\b|"
-    r"compose\s+(?:and\s+send\s+)?(?:an?\s+)?(?:e-?mail|mail)|(?:e-?mail|mail)\s+.+?\bto\b"
-    r")\b|\b(?:e-?mail|mail)\s+(?:to\s+)?[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+)",
+    r"send\s+(?:(?:an?|this|that|the|my|drafted)\s+)*(?:e-?mail|mail)|"
+    r"prepare\s+(?:an?\s+)?(?:e-?mail|mail).*?\bsend\b|"
+    r"compose\s+(?:and\s+send\s+)?(?:an?\s+)?(?:e-?mail|mail)|"
+    r"(?:e-?mail|mail)\s+(?:it|this|that|.+?)\bto\b"
+    r")\b"
+    r"|\b(?:send|mail|e-?mail)\s+(?:it|this|that)\s+to\s+[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+"
+    r"|\b(?:draft|write|compose|prepare|send|e-?mail|mail)\b[^@\n]{0,120}[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+)",
     re.IGNORECASE | re.DOTALL,
 )
 

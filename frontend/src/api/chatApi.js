@@ -101,7 +101,7 @@ export async function streamChatMessage(
   let buffer = ''
 
   const dispatchBlock = (block) => {
-    const lines = block.split('\n')
+    const lines = block.split(/\r?\n/)
     let eventName = 'message'
     const dataLines = []
     for (const line of lines) {
@@ -131,7 +131,7 @@ export async function streamChatMessage(
     const { done, value } = await reader.read()
     if (done) break
     buffer += decoder.decode(value, { stream: true })
-    const parts = buffer.split('\n\n')
+    const parts = buffer.split(/\r?\n\r?\n/)
     buffer = parts.pop() || ''
     for (const part of parts) {
       if (part.trim()) dispatchBlock(part)

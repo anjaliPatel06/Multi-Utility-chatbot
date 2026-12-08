@@ -19,7 +19,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { listApprovals, submitApprovalDecision } from '../api/approvalsApi'
+import { cacheApprovalToken, listApprovals, submitApprovalDecision } from '../api/approvalsApi'
 import {
   createThread,
   getThreadMessages,
@@ -184,6 +184,7 @@ export default function ChatPage() {
       })
     }
 
+    let receivedApproval = null
     try {
       await streamChatMessage(
         {
@@ -210,6 +211,8 @@ export default function ChatPage() {
             })),
           on_interrupt: ({ pending_approval }) => {
             if (pending_approval) {
+              receivedApproval = pending_approval
+              cacheApprovalToken(pending_approval)
               setPendingApproval(pending_approval)
               refreshPendingCount()
             }
@@ -222,6 +225,8 @@ export default function ChatPage() {
               route: doneData?.route || prev.route,
             }))
             if (doneData?.pending_approval) {
+              receivedApproval = doneData.pending_approval
+              cacheApprovalToken(doneData.pending_approval)
               setPendingApproval(doneData.pending_approval)
               refreshPendingCount()
             }
@@ -243,13 +248,15 @@ export default function ChatPage() {
     } finally {
       setSending(false)
       refreshThreadsAndMemories()
-      try {
-        const appRes = await listApprovals({ status: 'PENDING', thread_id: activeThreadId })
-        if ((appRes?.approvals || []).length > 0) {
-          setPendingApproval(appRes.approvals[0])
+      if (!receivedApproval) {
+        try {
+          const appRes = await listApprovals({ status: 'PENDING', thread_id: activeThreadId })
+          if ((appRes?.approvals || []).length > 0) {
+            setPendingApproval(appRes.approvals[0])
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
       }
     }
   }
@@ -260,6 +267,7 @@ export default function ChatPage() {
       const res = await submitApprovalDecision(pendingApproval.approval_id, decision, {
         autoResume: true,
         modelName: selectedModel,
+        resumeToken: pendingApproval?.resume_token || '',
       })
       toast.success(`Action ${res?.approval?.status || decision}`)
       setPendingApproval(res?.pending_approval || null)

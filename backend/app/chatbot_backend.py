@@ -1494,6 +1494,12 @@ def _format_missing_email_integration_reply(thread_id: str) -> str:
     )
 
 
+_EMAIL_DRAFT_QUERY_RE = re.compile(
+    r"\b(?:draft|write|compose)\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+){0,3}(?:e-?mail|mail)\b",
+    re.IGNORECASE,
+)
+
+
 def general_chat_node(state: ChatState, config: Optional[RunnableConfig] = None) -> Dict[str, Any]:
     """Handle normal conversation, personal memory QA, inventory checks, and safe fallbacks without PDF RAG mixing."""
     thread_id, model_name = _extract_thread_and_model(config)
@@ -1549,6 +1555,24 @@ def general_chat_node(state: ChatState, config: Optional[RunnableConfig] = None)
         latest_q = _extract_latest_human_text(state.get("messages") or [])
         if "mcp" in latest_q.lower():
             extra_note = f"\n\nLive connected MCP registry for reference:\n{_format_live_mcp_inventory_reply(thread_id)}"
+        elif _EMAIL_DRAFT_QUERY_RE.search(latest_q) and "@" not in latest_q:
+            user_id, _, _ = _extract_user_and_memory_prefs(state, config)
+            has_email_mcp = any(
+                "email" in (getattr(t, "name", "") or "").lower() for t in get_mcp_tools()
+            )
+            send_hint = (
+                "At the end, clearly state: '**Draft only — not sent.** Reply with the recipient email address "
+                "(for example: `Send this email to recruiter@company.com`) to stage it for Human-in-the-Loop (HITL) approval before sending.'"
+                if has_email_mcp
+                else "At the end, state clearly that this is a draft only and no email has been sent."
+            )
+            extra_note = (
+                "\n\nEmail Drafting Instructions:\n"
+                "- Write a concise, polished, ready-to-send email draft tailored to the user's request.\n"
+                "- Keep any missing details minimal and natural (never claim files/resumes are attached unless stated; avoid clunky multi-sentence brackets).\n"
+                f"- Use sender name context if known (`{user_id}` when appropriate, or clean sign-off).\n"
+                f"- {send_hint}"
+            )
 
     mem_block = str(state.get("memory_context_text") or "").strip()
     mem_section = f"\n\n{mem_block}" if mem_block else ""

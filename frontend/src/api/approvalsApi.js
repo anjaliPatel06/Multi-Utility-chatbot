@@ -5,8 +5,12 @@ const memoryTokenCache = new Map()
 
 function readTokenStore() {
   try {
-    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY)
-    return raw ? JSON.parse(raw) : {}
+    const lsRaw = localStorage.getItem(TOKEN_STORAGE_KEY)
+    const ssRaw = sessionStorage.getItem(TOKEN_STORAGE_KEY)
+    return {
+      ...(lsRaw ? JSON.parse(lsRaw) : {}),
+      ...(ssRaw ? JSON.parse(ssRaw) : {}),
+    }
   } catch {
     return {}
   }
@@ -24,7 +28,9 @@ export function cacheApprovalToken(approval) {
     if (keys.length > 25) {
       delete store[keys[0]]
     }
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(store))
+    const serialized = JSON.stringify(store)
+    localStorage.setItem(TOKEN_STORAGE_KEY, serialized)
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, serialized)
   } catch {
     // ignore storage quota / SSR errors
   }

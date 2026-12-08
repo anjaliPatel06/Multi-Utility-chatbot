@@ -60,10 +60,12 @@ export default function ApprovalCenterPage() {
   const handleDecision = async (approvalId, action) => {
     setBusyId(approvalId)
     try {
+      const target = approvals.find((a) => a.approval_id === approvalId)
       const res = await submitApprovalDecision(approvalId, action, {
         reason: reasons[approvalId] || '',
         autoResume: true,
         modelName: selectedModel,
+        resumeToken: target?.resume_token || '',
       })
       toast.success(`Request ${res?.approval?.status || action}`)
       await fetchApprovals()

@@ -16,11 +16,14 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import queue
 import threading
 import uuid
 from typing import Any, Dict, Optional, Tuple
+
+logger = logging.getLogger("multi_utility.api")
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from starlette.applications import Starlette
@@ -1210,7 +1213,15 @@ async def _handle_approval_post_decision(request: Request, target_decision: str)
         return JSONResponse({"error": "Forbidden: approval belongs to another user."}, status_code=403)
 
     try:
-        if mgr.get_approval(approval_id, user_id) is None and resume_token:
+        local_rec = mgr.get_approval(approval_id, user_id)
+        logger.info(
+            "hitl_post_decision action=%s approval_id=%s local_hit=%s has_resume_token=%s",
+            target_decision,
+            approval_id[:8],
+            local_rec is not None,
+            bool(resume_token),
+        )
+        if local_rec is None and resume_token:
             mgr.ensure_approval_from_resume_token(
                 resume_token,
                 expected_approval_id=approval_id,
@@ -1233,9 +1244,14 @@ async def _handle_approval_post_decision(request: Request, target_decision: str)
             resource_id=approval_id,
         )
         return JSONResponse(outcome, status_code=200)
-    except PermissionError:
-        return JSONResponse({"error": "Forbidden: approval belongs to another user."}, status_code=403)
+    except PermissionError as exc:
+        return JSONResponse({"error": str(exc) or "Forbidden: approval belongs to another user."}, status_code=403)
     except KeyError:
+        logger.warning(
+            "hitl_post_not_found approval_id=%s has_resume_token=%s",
+            approval_id[:8],
+            bool(resume_token),
+        )
         return JSONResponse({"error": f"Approval '{approval_id}' not found."}, status_code=404)
     except ApprovalConflictError as exc:
         code = 410 if exc.status == "EXPIRED" else 409
