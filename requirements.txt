@@ -6,6 +6,7 @@ PyJWT
 jsonschema
 starlette
 uvicorn
+python-multipart
 
 # LangChain Ecosystem
 langchain

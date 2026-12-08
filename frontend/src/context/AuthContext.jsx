@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import toast from 'react-hot-toast'
 import { getCurrentUser, loginUser, logoutUser, registerUser } from '../api/authApi'
 import { extractApiError, setStoredAccessToken } from '../api/client'
 import { listApprovals } from '../api/approvalsApi'
@@ -36,6 +37,20 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     checkSession()
   }, [checkSession])
+
+  useEffect(() => {
+    const onExpired = () => {
+      setUser((prev) => {
+        if (prev) {
+          toast.error('Session expired on server. Please sign in again.')
+        }
+        return null
+      })
+      setPendingApprovalsCount(0)
+    }
+    window.addEventListener('auth:session-expired', onExpired)
+    return () => window.removeEventListener('auth:session-expired', onExpired)
+  }, [])
 
   const login = async (username, password) => {
     const res = await loginUser(username, password)

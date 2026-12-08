@@ -96,6 +96,7 @@ apiClient.interceptors.response.use(
         return apiClient(original)
       } catch {
         setStoredAccessToken('')
+        window.dispatchEvent(new CustomEvent('auth:session-expired'))
       }
     }
     return Promise.reject(error)
