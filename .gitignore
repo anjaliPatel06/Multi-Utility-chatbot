@@ -60,3 +60,5 @@ dist/
 
 # Jupyter Notebook checkpoints (if any)
 .ipynb_checkpoints/
+.vercel
+.env*

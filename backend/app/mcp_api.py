@@ -1203,12 +1203,19 @@ async def _handle_approval_post_decision(request: Request, target_decision: str)
     reason = str(body.get("reason") or "").strip()
     auto_resume = bool(body.get("auto_resume", True))
     model_name = body.get("model_name")
+    resume_token = str(body.get("resume_token") or "").strip()
 
     mgr = _get_hitl_manager(request)
     if mgr.approval_belongs_to_other_user(approval_id, user_id):
         return JSONResponse({"error": "Forbidden: approval belongs to another user."}, status_code=403)
 
     try:
+        if mgr.get_approval(approval_id, user_id) is None and resume_token:
+            mgr.ensure_approval_from_resume_token(
+                resume_token,
+                expected_approval_id=approval_id,
+                expected_user_id=user_id,
+            )
         outcome = process_hitl_decision(
             approval_id,
             user_id,

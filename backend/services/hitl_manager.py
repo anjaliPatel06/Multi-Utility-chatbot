@@ -11,7 +11,9 @@ Provides:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -1110,3 +1112,143 @@ class HITLManager:
                 raise
 
         return self.get_approval(clean_id, clean_user)
+
+    def ensure_approval_from_resume_token(
+        self,
+        token: str,
+        *,
+        expected_approval_id: str,
+        expected_user_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Verify an HMAC-signed resume token and materialize its PENDING approval on stateless workers."""
+        payload = verify_hitl_resume_token(token)
+        clean_id = str(expected_approval_id or "").strip()
+        clean_user = str(expected_user_id or "").strip()
+        if str(payload.get("approval_id") or "") != clean_id:
+            raise PermissionError("Approval resume token does not match approval_id.")
+        if str(payload.get("user_id") or "") != clean_user:
+            raise PermissionError("Forbidden: approval resume token belongs to another user.")
+
+        now_iso = self._now_utc().isoformat(timespec="seconds")
+        expires_at = str(payload.get("expires_at") or "")
+        if expires_at and expires_at <= now_iso:
+            raise ApprovalConflictError(
+                f"Approval '{clean_id}' has expired.",
+                status="EXPIRED",
+            )
+
+        snap = payload.get("workflow_snapshot")
+        snap_json = json.dumps(snap, ensure_ascii=False, default=str) if isinstance(snap, dict) else None
+        args_json = json.dumps(payload.get("tool_arguments") or {}, ensure_ascii=False, sort_keys=True)
+
+        with self._lock:
+            self._begin_immediate()
+            try:
+                existing = self._conn.execute(
+                    "SELECT user_id FROM hitl_approvals WHERE approval_id = ?",
+                    (clean_id,),
+                ).fetchone()
+                if existing is None:
+                    self._conn.execute(
+                        """
+                        INSERT INTO hitl_approvals (
+                            approval_id, user_id, conversation_id, thread_id, task_id,
+                            agent_name, tool_name, server_id, action_description,
+                            tool_arguments_json, action_hash, why_required, risk_level,
+                            status, created_at, expires_at, workflow_snapshot_json
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
+                        """,
+                        (
+                            clean_id,
+                            clean_user,
+                            str(payload.get("conversation_id") or payload.get("thread_id") or "default"),
+                            str(payload.get("thread_id") or "default"),
+                            payload.get("task_id"),
+                            str(payload.get("agent_name") or "mcp_tool_agent"),
+                            str(payload.get("tool_name") or ""),
+                            str(payload.get("server_id") or "builtin"),
+                            str(payload.get("action_description") or ""),
+                            args_json,
+                            str(payload.get("action_hash") or ""),
+                            str(payload.get("why_required") or ""),
+                            str(payload.get("risk_level") or "HIGH"),
+                            str(payload.get("created_at") or now_iso),
+                            expires_at or (self._now_utc() + timedelta(minutes=15)).isoformat(timespec="seconds"),
+                            snap_json,
+                        ),
+                    )
+                    self._append_audit(
+                        clean_id,
+                        clean_user,
+                        "RESTORED_STATELESS",
+                        "Restored verified approval state from signed resume token.",
+                    )
+                self._conn.commit()
+            except Exception:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
+
+        return self.get_approval(clean_id, clean_user)
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(text: str) -> bytes:
+    pad = "=" * (-len(text) % 4)
+    return base64.urlsafe_b64decode((text + pad).encode("ascii"))
+
+
+def sign_hitl_resume_token(rec: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Sign an opaque, tamper-proof resume token for stateless serverless HITL approval."""
+    if not rec or str(rec.get("status") or "").upper() != "PENDING":
+        return None
+    from backend.services.security import get_jwt_secret
+
+    payload = {
+        "approval_id": rec.get("approval_id"),
+        "user_id": rec.get("user_id"),
+        "conversation_id": rec.get("conversation_id"),
+        "thread_id": rec.get("thread_id"),
+        "task_id": rec.get("task_id"),
+        "agent_name": rec.get("agent_name"),
+        "tool_name": rec.get("tool_name"),
+        "server_id": rec.get("server_id"),
+        "action_description": rec.get("action_description"),
+        "tool_arguments": rec.get("tool_arguments") or {},
+        "action_hash": rec.get("action_hash") or "",
+        "why_required": rec.get("why_required") or "",
+        "risk_level": rec.get("risk_level") or "HIGH",
+        "created_at": rec.get("created_at") or "",
+        "expires_at": rec.get("expires_at") or "",
+        "workflow_snapshot": rec.get("workflow_snapshot"),
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True, default=str).encode("utf-8")
+    body_b64 = _b64url_encode(raw)
+    sig = hmac.new(get_jwt_secret().encode("utf-8"), body_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{body_b64}.{_b64url_encode(sig)}"
+
+
+def verify_hitl_resume_token(token: str) -> Dict[str, Any]:
+    """Verify and decode a signed HITL resume token."""
+    cleaned = str(token or "").strip()
+    if "." not in cleaned:
+        raise ValueError("Invalid HITL resume token.")
+    body_b64, sig_b64 = cleaned.split(".", 1)
+    from backend.services.security import get_jwt_secret
+
+    expected_sig = _b64url_encode(
+        hmac.new(get_jwt_secret().encode("utf-8"), body_b64.encode("ascii"), hashlib.sha256).digest()
+    )
+    if not hmac.compare_digest(sig_b64, expected_sig):
+        raise PermissionError("Invalid HITL resume token signature.")
+    try:
+        data = json.loads(_b64url_decode(body_b64).decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("Malformed HITL resume token payload.") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Malformed HITL resume token payload.")
+    return data

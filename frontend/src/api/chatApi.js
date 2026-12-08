@@ -1,4 +1,5 @@
 import { apiClient, getApiBaseUrl, getStoredAccessToken, setStoredAccessToken } from './client'
+import { cacheApprovalToken } from './approvalsApi'
 
 export async function listModels() {
   const { data } = await apiClient.get('/api/models')
@@ -17,6 +18,7 @@ export async function createThread(threadId = null) {
 
 export async function getThreadMessages(threadId) {
   const { data } = await apiClient.get(`/api/threads/${encodeURIComponent(threadId)}/messages`)
+  if (data?.pending_approval) cacheApprovalToken(data.pending_approval)
   return data
 }
 
@@ -27,6 +29,7 @@ export async function sendChatMessage({ message, threadId, modelName, memoryEnab
     model_name: modelName,
     memory_enabled: memoryEnabled,
   })
+  if (data?.pending_approval) cacheApprovalToken(data.pending_approval)
   return data
 }
 
@@ -114,6 +117,9 @@ export async function streamChatMessage(
       parsed = JSON.parse(dataLines.join('\n'))
     } catch {
       return
+    }
+    if (parsed?.pending_approval) {
+      cacheApprovalToken(parsed.pending_approval)
     }
     const fn = handlers[`on_${eventName}`] || handlers[eventName]
     if (typeof fn === 'function') {

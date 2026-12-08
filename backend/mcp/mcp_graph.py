@@ -11,11 +11,13 @@ F. mcp_final_response_node   - Synthesize safe natural-language response
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Sequence, TypedDict
 
+import httpx
 from dotenv import dotenv_values
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
@@ -60,6 +62,42 @@ def _get_configured_test_recipient() -> str:
     env_file = ROOT_DIR / ".env"
     if env_file.exists():
         return str(dotenv_values(env_file).get("TEST_EMAIL_RECIPIENT") or "").strip()
+    return ""
+
+
+_GITHUB_LOGIN_CACHE: Dict[str, str] = {}
+
+
+def _get_authenticated_github_login() -> str:
+    """Resolve and cache the GitHub login for GITHUB_PERSONAL_ACCESS_TOKEN."""
+    token = str(os.environ.get("GITHUB_PERSONAL_ACCESS_TOKEN") or "").strip()
+    if not token:
+        from backend.paths import ROOT_DIR
+        env_file = ROOT_DIR / ".env"
+        if env_file.exists():
+            token = str(dotenv_values(env_file).get("GITHUB_PERSONAL_ACCESS_TOKEN") or "").strip()
+    if not token:
+        return ""
+    key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    if key in _GITHUB_LOGIN_CACHE:
+        return _GITHUB_LOGIN_CACHE[key]
+    try:
+        resp = httpx.get(
+            "https://api.github.com/user",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "Multi-Utility-Chatbot",
+            },
+            timeout=2.5,
+        )
+        if resp.status_code == 200:
+            login = str((resp.json() or {}).get("login") or "").strip()
+            if login:
+                _GITHUB_LOGIN_CACHE[key] = login
+                return login
+    except Exception:
+        pass
     return ""
 
 
@@ -142,6 +180,20 @@ def create_mcp_workflow(
                 f"- {rec_hint}"
             )
 
+        has_github_tools = any(
+            (manager.get_tool_metadata(t.name) is not None and manager.get_tool_metadata(t.name).server_id == "github")
+            for t in tools
+        )
+        github_guidance = ""
+        if has_github_tools:
+            gh_login = _get_authenticated_github_login()
+            if gh_login:
+                github_guidance = (
+                    f"\n\nGitHub Context: The authenticated GitHub username is `{gh_login}`. "
+                    f"When the user asks for 'my' GitHub repositories or doesn't specify an owner, "
+                    f"call `search_repositories` with `query=\"user:{gh_login}\"` (or `owner=\"{gh_login}\"` on repo tools)."
+                )
+
         sel_system = SystemMessage(
             content=(
                 "You are an MCP Tool Selection assistant.\n"
@@ -149,7 +201,7 @@ def create_mcp_workflow(
                 + "\n".join(tool_lines)
                 + "\n\nSelect the single best MCP tool and pass valid arguments matching its schema. "
                 "If no MCP tool is actually needed, answer directly without calling a tool."
-                f"{email_guidance}{retry_note}"
+                f"{email_guidance}{github_guidance}{retry_note}"
             )
         )
 

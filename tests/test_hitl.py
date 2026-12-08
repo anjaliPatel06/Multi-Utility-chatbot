@@ -608,6 +608,78 @@ class TestHITLLangGraphMCPAndMultiAgent(unittest.TestCase):
             self.assertEqual(doc_agent_calls["count"], 1)
             self.assertIn("4.5M USD", approved2["assistant_message"])
 
+    def test_stateless_cross_instance_resume_token_executes_when_db_miss(self) -> None:
+        # Container A creates approval and emits signed resume_token in public payload
+        rec_a = self.hitl_mgr.create_approval_request(
+            user_id="alice",
+            thread_id="stateless-t1",
+            agent_name="mcp_tool_agent",
+            tool_name="delete_note",
+            server_id="srv_notes",
+            arguments={"title": "ephemeral"},
+            config_signature=self.mcp_mgr.get_tool_config_signature("delete_note"),
+            workflow_snapshot={
+                "query": "Delete note ephemeral",
+                "tool_name": "delete_note",
+                "server_id": "srv_notes",
+                "tool_args": {"title": "ephemeral"},
+                "memory_context": "",
+            },
+        )
+        pub = cb._public_approval_payload(rec_a)
+        self.assertIsNotNone(pub)
+        resume_tok = pub.get("resume_token")
+        self.assertTrue(resume_tok)
+
+        # Container B has an empty HITL DB and empty LangGraph checkpointer
+        mgr_b = HITLManager(db_path=self.tmp / "container_b.db")
+        app_b = mcp_api.create_mcp_app(hitl_mgr=mgr_b)
+        client_b = TestClient(app_b)
+        alice_tok, _, _ = mcp_api.auth_manager.create_access_token(user_id="alice", role="user")
+        bob_tok, _, _ = mcp_api.auth_manager.create_access_token(user_id="bob", role="user")
+
+        try:
+            # Another user cannot restore or approve Alice's resume token
+            forged = client_b.post(
+                f"/api/approvals/{rec_a['approval_id']}/approve",
+                headers={"Authorization": f"Bearer {bob_tok}"},
+                json={"auto_resume": True, "resume_token": resume_tok},
+            )
+            self.assertEqual(forged.status_code, 403)
+            self.assertEqual(self.exec_counts["delete_note"], 0)
+
+            llm = _HITLScriptedLLM(
+                structured_fn=lambda s, m: None,
+                answer_fn=lambda _m: AIMessage(content="Deleted note ephemeral via stateless resume."),
+            )
+            with (
+                patch.object(cb, "hitl_manager", mgr_b),
+                patch.object(cb, "mcp_manager", self.mcp_mgr),
+                patch.object(cb, "get_llm", return_value=llm),
+            ):
+                # Without resume_token, Container B misses -> 404
+                miss = client_b.post(
+                    f"/api/approvals/{rec_a['approval_id']}/approve",
+                    headers={"Authorization": f"Bearer {alice_tok}"},
+                    json={"auto_resume": True},
+                )
+                self.assertEqual(miss.status_code, 404)
+
+                # With signed resume_token, Container B restores & executes once!
+                ok = client_b.post(
+                    f"/api/approvals/{rec_a['approval_id']}/approve",
+                    headers={"Authorization": f"Bearer {alice_tok}"},
+                    json={"auto_resume": True, "resume_token": resume_tok},
+                )
+                self.assertEqual(ok.status_code, 200)
+                body = ok.json()
+                self.assertTrue(body["resumed"])
+                self.assertEqual(body["approval"]["status"], "EXECUTED")
+                self.assertEqual(self.exec_counts["delete_note"], 1)
+                self.assertIn("ephemeral", body["assistant_message"])
+        finally:
+            mgr_b.close()
+
 
 if __name__ == "__main__":
     unittest.main()

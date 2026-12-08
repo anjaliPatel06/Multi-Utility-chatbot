@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle2, Mail, RefreshCw, Send, ShieldAlert, XCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { sendChatMessage } from '../api/chatApi'
-import { listApprovals, submitApprovalDecision } from '../api/approvalsApi'
+import { listApprovals, cacheApprovalToken, submitApprovalDecision } from '../api/approvalsApi'
 import { extractApiError } from '../api/client'
 import { executeMcpTool, listMcpTools } from '../api/mcpApi'
 import { useAuth } from '../context/AuthContext'
@@ -96,6 +96,7 @@ export default function EmailAgentPage() {
       })
       setExecState(res)
       if (res?.approval_required && res?.pending_approval) {
+        cacheApprovalToken(res.pending_approval)
         setPendingApproval(res.pending_approval)
         await refreshPendingCount()
         toast('Email staged for HITL approval', { icon: '🛡️' })
@@ -146,6 +147,7 @@ export default function EmailAgentPage() {
       const res = await submitApprovalDecision(pendingApproval.approval_id, action, {
         autoResume: true,
         modelName: selectedModel,
+        resumeToken: pendingApproval?.resume_token || '',
       })
       setPendingApproval(null)
       setExecState(res)

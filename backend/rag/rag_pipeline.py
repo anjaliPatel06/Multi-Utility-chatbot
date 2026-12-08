@@ -376,6 +376,50 @@ _NON_RETRIEVAL_META_RE = re.compile(
     re.IGNORECASE,
 )
 
+_DOC_OVERVIEW_RE = re.compile(
+    r"(?:"
+    r"\b(?:summar(?:ize|ise|y)|overview|outline|synopsis|key\s+topics?|major\s+topics?|main\s+topics?|"
+    r"key\s+takeaways?|highlights?|table\s+of\s+contents)\b.*\b(?:pdf|document|doc|file|paper|report|"
+    r"slides|notes|chapter|entire|whole|uploaded|all\s+major\s+topics?|topic[-\s]?wise)\b"
+    r"|^\s*(?:please\s+)?summar(?:ize|ise)\s+(?:this|the|it|all|everything)\b"
+    r"|\bwhat\s+is\s+(?:this|the)\s+(?:uploaded\s+)?(?:pdf|document|doc|file|paper|report)\s+about\b"
+    r"|\bexplain\s+(?:the\s+)?(?:entire|whole|full)\s+(?:pdf|document|doc|file|paper|report)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_document_overview_query(query: str) -> bool:
+    """Return True when the user asks for a whole-document summary or topic overview."""
+    cleaned = (query or "").strip()
+    return bool(cleaned and _DOC_OVERVIEW_RE.search(cleaned))
+
+
+def _sample_overview_documents(docs: Sequence[Document], *, max_chunks: int = 10) -> List[Document]:
+    """Select evenly spaced chunks across the whole document so summaries cover all sections."""
+    non_empty = [
+        Document(page_content=d.page_content, metadata=dict(d.metadata or {}))
+        for d in docs
+        if (d.page_content or "").strip()
+    ]
+    if len(non_empty) <= max_chunks:
+        sampled = non_empty
+    else:
+        sampled = []
+        seen_idx = set()
+        span = len(non_empty) - 1
+        for i in range(max_chunks):
+            idx = round(i * span / max(1, max_chunks - 1))
+            if idx not in seen_idx:
+                seen_idx.add(idx)
+                sampled.append(non_empty[idx])
+
+    for rank, doc in enumerate(sampled, 1):
+        doc.metadata["rrf_score"] = round(1.0 / rank, 6)
+        doc.metadata["rerank_score"] = 1.0
+        doc.metadata["overview_sampled"] = True
+    return sampled
+
 
 def analyze_query_need(
     query: str,
@@ -390,6 +434,13 @@ def analyze_query_need(
             "needs_retrieval": False,
             "needs_rewrite": False,
             "reason": "No document indexed or query does not require retrieval.",
+        }
+
+    if _is_document_overview_query(cleaned):
+        return {
+            "needs_retrieval": True,
+            "needs_rewrite": False,
+            "reason": "Whole-document overview request retrieves representative coverage across all sections.",
         }
 
     tokens = _tokenize(cleaned)
@@ -674,6 +725,29 @@ def create_self_rag_workflow(
             }
 
         query = state.get("current_query") or state.get("original_query", "")
+        original_query = state.get("original_query") or query
+        all_docs = list(getattr(index, "documents", []) or [])
+
+        if _is_document_overview_query(original_query) and all_docs:
+            sampled = _sample_overview_documents(all_docs, max_chunks=10)
+            steps = _emit("Hybrid Search Completed", steps)
+            steps = _emit("Documents Retrieved", steps)
+            if sampled:
+                steps = _emit("Reranking Completed", steps)
+            metrics = {
+                "vector_hits": len(sampled),
+                "bm25_hits": len(sampled),
+                "fused_unique": len(sampled),
+                "retrieval_latency_ms": 0.0,
+                "reranked_kept": len(sampled),
+                "overview_sampled": True,
+            }
+            return {
+                "retrieved_docs": sampled,
+                "retrieval_metrics": metrics,
+                "rag_steps": steps,
+            }
+
         fused_docs, metrics = hybrid_search(query, index, config=config)
         steps = _emit("Hybrid Search Completed", steps)
         steps = _emit("Documents Retrieved", steps)
@@ -706,6 +780,15 @@ def create_self_rag_workflow(
                 "relevant_docs": [],
                 "retrieval_sufficient": False,
                 "retry_count": int(state.get("retry_count", 0)) + 1,
+                "rag_steps": steps,
+            }
+
+        if _is_document_overview_query(query):
+            overview_docs = [d for d in docs if (d.page_content or "").strip()]
+            return {
+                "relevant_docs": overview_docs,
+                "retrieval_sufficient": bool(overview_docs),
+                "retry_count": int(state.get("retry_count", 0)),
                 "rag_steps": steps,
             }
 

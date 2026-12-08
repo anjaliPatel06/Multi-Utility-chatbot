@@ -259,6 +259,51 @@ class TestSelfRAGWorkflow(unittest.TestCase):
         self.assertEqual(res["citations"], [])
         self.assertEqual(llm.answer_calls, 0)
 
+    def test_whole_document_overview_samples_and_bypasses_strict_chunk_rejection(self):
+        long_docs = [
+            Document(
+                page_content=f"Section {i}: Key architectural details for module {i}.",
+                metadata={"filename": "guide.pdf", "page": i - 1, "chunk_id": f"c_{i}"},
+            )
+            for i in range(1, 16)
+        ]
+        long_index = rp.HybridRetrieverIndex(
+            _FakeVectorStore(long_docs), documents=long_docs, filename="guide.pdf"
+        )
+
+        # Even if a stubbed grader would say False, overview queries treat sampled chunks as relevant
+        def skeptical_grader(schema, messages):
+            if schema is rp.RelevanceGradeOutput:
+                raise AssertionError("Overview query should not rely on strict snippet grader rejection")
+            if schema is rp.HallucinationCheckOutput:
+                return rp.HallucinationCheckOutput(is_grounded=True)
+            return self._default_structured(schema, messages)
+
+        captured_contexts = []
+
+        def summarize_answer(call_num, messages):
+            captured_contexts.append(str(messages[0].content))
+            return "Overview: covers Section 1 through Section 15 [S1]."
+
+        llm = _ScriptedRAGLLM(skeptical_grader, summarize_answer)
+        res = rp.run_self_rag(
+            query=(
+                "Summarize the entire uploaded PDF, covering all major topics. "
+                "Organize the summary topic-wise and highlight important concepts."
+            ),
+            messages=[HumanMessage(content="Summarize the entire uploaded PDF")],
+            index=long_index,
+            doc_filename="guide.pdf",
+            llm=llm,
+            reranker_model=self.reranker,
+        )
+        self.assertFalse(res["insufficient_context"])
+        self.assertFalse(res["query_rewritten"])
+        self.assertEqual(llm.answer_calls, 1)
+        self.assertIn("Section 1:", captured_contexts[0])
+        self.assertIn("Section 15:", captured_contexts[0])
+        self.assertIn("Overview:", res["answer"])
+
     def test_hallucination_and_incorrect_citation_detected_and_corrected(self):
         def grounded_after_correction(schema, messages):
             if schema is rp.HallucinationCheckOutput:

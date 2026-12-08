@@ -44,6 +44,7 @@ from backend.services.hitl_manager import (
     HITLManager,
     classify_action_risk,
     sanitize_hitl_text,
+    sign_hitl_resume_token,
 )
 from backend.mcp.mcp_graph import resume_mcp_execution, run_mcp_workflow
 from backend.mcp.mcp_manager import MCPConnectionManager
@@ -871,6 +872,7 @@ def _public_approval_payload(rec: Optional[Dict[str, Any]]) -> Optional[Dict[str
         "decision_reason": rec.get("decision_reason"),
         "execution_result": rec.get("execution_result"),
         "executed_at": rec.get("executed_at"),
+        "resume_token": sign_hitl_resume_token(rec) if str(rec.get("status") or "").upper() == "PENDING" else None,
     }
 
 
@@ -2993,6 +2995,60 @@ def process_hitl_decision(
 
     # 2. Fallback: Headless /agents/tasks multi-agent task paused outside `chatbot` checkpointer
     snap = decided.get("workflow_snapshot") or {}
+    if not decided.get("task_id") and mgr is hitl_manager and (snap.get("tool_name") or decided.get("tool_name")):
+        tool_name = str(snap.get("tool_name") or decided["tool_name"])
+        tool_args = snap.get("tool_args") if isinstance(snap.get("tool_args"), dict) else (decided.get("tool_arguments") or {})
+        server_id = str(snap.get("server_id") or decided.get("server_id") or "unknown")
+        orig_query = str(snap.get("query") or "")
+        snap_mem = str(snap.get("memory_context") or "")
+
+        if norm_decision != "APPROVED":
+            mgr.clear_thread_pause(thread_id, approval_id)
+            msg_text = f"⛔ **Action Blocked ({decided['status']}):** Sensitive MCP tool `{tool_name}` was not executed."
+            if decided.get("decision_reason"):
+                msg_text += f" Reason: {decided['decision_reason']}"
+            result["resumed"] = True
+            result["assistant_message"] = msg_text
+            refreshed = mgr.get_approval(approval_id, user_id)
+            if refreshed:
+                result["approval"] = _public_approval_payload(refreshed)
+            return result
+
+        live_sig = mcp_manager.get_tool_config_signature(tool_name)
+        mgr.claim_for_execution(
+            approval_id=approval_id,
+            user_id=user_id,
+            thread_id=thread_id,
+            agent_name=str(decided.get("agent_name") or "mcp_tool_agent"),
+            tool_name=tool_name,
+            server_id=server_id,
+            arguments=tool_args,
+            config_signature=live_sig,
+        )
+        exec_res = resume_mcp_execution(
+            query=orig_query,
+            tool_name=tool_name,
+            arguments=tool_args,
+            manager=mcp_manager,
+            llm=get_llm(model_name),
+            approved_verified=True,
+            memory_context=snap_mem,
+        )
+        updated_rec = mgr.mark_execution_result(
+            approval_id,
+            user_id,
+            success=(exec_res.get("status") == "success"),
+            result_text=exec_res.get("result_summary") or exec_res.get("answer", ""),
+            error_text=exec_res.get("error"),
+        )
+        mgr.clear_thread_pause(thread_id, approval_id)
+        _LAST_MCP_TRACE[thread_id] = exec_res
+        result["resumed"] = True
+        result["assistant_message"] = exec_res.get("answer")
+        if updated_rec:
+            result["approval"] = _public_approval_payload(updated_rec)
+        return result
+
     if decided.get("task_id") and snap.get("pending_action") and mgr is hitl_manager:
         pa = snap["pending_action"]
         action_key = str(pa.get("action_key") or "")

@@ -362,7 +362,11 @@ class MCPConnectionManager:
                 headers: Dict[str, str] = {}
                 if token:
                     headers["Authorization"] = f"Bearer {token}"
-                toolsets = str(env_map.get("GITHUB_TOOLSETS") or "").strip()
+                toolsets = str(
+                    env_map.get("GITHUB_TOOLSETS")
+                    or os.getenv("GITHUB_TOOLSETS")
+                    or "context,repos,issues,pull_requests"
+                ).strip()
                 if toolsets:
                     headers["X-MCP-Toolsets"] = toolsets
                 readonly = str(env_map.get("GITHUB_READ_ONLY") or "").strip()

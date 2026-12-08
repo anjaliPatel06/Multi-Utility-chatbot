@@ -223,8 +223,12 @@ _MCP_TOOL_KEYWORD_HINTS: Dict[str, tuple[str, ...]] = {
     "list_or_search_notes": ("read note", "my notes", "saved notes", "list notes", "search notes", "find note", "show notes"),
     "delete_note": ("delete note", "remove note", "clear note"),
     "fetch_wikipedia_summary": ("wikipedia", "wiki", "encyclopedia"),
-    "search_repositories": ("github", "repository", "repositories", "github repo"),
-    "get_file_contents": ("github", "repository file", "readme", "file contents"),
+    "get_me": ("github", "my profile", "my username", "my github", "who am i"),
+    "search_repositories": ("github", "repository", "repositories", "repos", "github repo"),
+    "get_file_contents": ("github", "repository file", "readme", "file contents", "files in"),
+    "list_branches": ("github", "branch", "branches"),
+    "list_commits": ("github", "commit", "commits"),
+    "search_code": ("github", "search code"),
     "list_issues": ("github", "github issue", "list issues", "open issues"),
     "issue_read": ("github", "github issue", "read issue"),
     "search_issues": ("github", "search issues"),
@@ -315,11 +319,16 @@ _PERSONAL_MEMORY_RE = re.compile(
 )
 
 _EMAIL_SEND_RE = re.compile(
-    r"\b("
-    r"send\s+(?:an?\s+)?e-?mail|prepare\s+(?:an?\s+)?e-?mail.*?\bsend\b|"
-    r"compose\s+(?:and\s+send\s+)?(?:an?\s+)?e-?mail|email\s+.+?\bto\b"
-    r")\b",
+    r"(?:\b("
+    r"send\s+(?:an?\s+)?(?:e-?mail|mail)|prepare\s+(?:an?\s+)?(?:e-?mail|mail).*?\bsend\b|"
+    r"compose\s+(?:and\s+send\s+)?(?:an?\s+)?(?:e-?mail|mail)|(?:e-?mail|mail)\s+.+?\bto\b"
+    r")\b|\b(?:e-?mail|mail)\s+(?:to\s+)?[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+)",
     re.IGNORECASE | re.DOTALL,
+)
+
+_GITHUB_INTENT_RE = re.compile(
+    r"\b(github|repositor(?:y|ies)|github\s+repos?|pull\s+requests?)\b",
+    re.IGNORECASE,
 )
 
 _MCP_INVENTORY_RE = re.compile(
@@ -397,6 +406,29 @@ def pre_route_query(
             "relevant_mcp_tools": [],
             "classifier_mode": "heuristic",
         }
+
+    # Unambiguous single-intent GitHub MCP queries (even when a PDF/CSV is attached)
+    if (
+        _GITHUB_INTENT_RE.search(cleaned)
+        and not _MULTI_STEP_CONNECTOR_RE.search(cleaned)
+        and not (has_document and _EXPLICIT_DOC_RE.search(cleaned))
+        and mcp_tools
+    ):
+        gh_tools = select_relevant_mcp_tools(cleaned, mcp_tools) or [
+            t for t in mcp_tools
+            if any(
+                k in t.name.lower() or k in (t.description or "").lower()
+                for k in ("github", "repositor", "get_me", "commit", "branch")
+            )
+        ][:6]
+        if gh_tools:
+            return {
+                "route": "MCP_TOOL",
+                "intent": "github_mcp_query",
+                "reason": "GitHub query routed directly to connected GitHub MCP tools.",
+                "relevant_mcp_tools": [t.name for t in gh_tools],
+                "classifier_mode": "heuristic",
+            }
 
     # Personal memory queries should NOT route to Document RAG unless the user explicitly mentions the PDF
     if (
