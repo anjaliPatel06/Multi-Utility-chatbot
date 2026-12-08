@@ -1,4 +1,4 @@
-import { apiClient, getApiBaseUrl, getStoredAccessToken } from './client'
+import { apiClient, getApiBaseUrl, getStoredAccessToken, setStoredAccessToken } from './client'
 
 export async function listModels() {
   const { data } = await apiClient.get('/api/models')
@@ -36,22 +36,47 @@ export async function streamChatMessage(
 ) {
   const baseUrl = getApiBaseUrl()
   const token = getStoredAccessToken()
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
+  const doFetch = (tok) => {
+    const headers = { 'Content-Type': 'application/json' }
+    if (tok) {
+      headers.Authorization = `Bearer ${tok}`
+    }
+    return fetch(`${baseUrl}/api/chat/stream`, {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify({
+        message,
+        thread_id: threadId,
+        model_name: modelName,
+        memory_enabled: memoryEnabled,
+      }),
+    })
   }
 
-  const res = await fetch(`${baseUrl}/api/chat/stream`, {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: JSON.stringify({
-      message,
-      thread_id: threadId,
-      model_name: modelName,
-      memory_enabled: memoryEnabled,
-    }),
-  })
+  let res = await doFetch(token)
+  if (res.status === 401) {
+    try {
+      const refRes = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+      if (refRes.ok) {
+        const refData = await refRes.json()
+        const newTok = refData?.access_token
+        if (newTok) {
+          setStoredAccessToken(newTok)
+          res = await doFetch(newTok)
+        }
+      } else {
+        setStoredAccessToken('')
+        window.dispatchEvent(new CustomEvent('auth:session-expired'))
+      }
+    } catch {
+      setStoredAccessToken('')
+      window.dispatchEvent(new CustomEvent('auth:session-expired'))
+    }
+  }
 
   if (!res.ok) {
     let errText = `Chat stream failed (${res.status})`

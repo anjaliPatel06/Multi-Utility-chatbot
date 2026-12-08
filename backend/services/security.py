@@ -48,7 +48,7 @@ if not logger.handlers:
     logger.addHandler(_handler)
 logger.setLevel(logging.INFO)
 
-from backend.paths import ROOT_DIR as BASE_DIR, WRITABLE_DIR
+from backend.paths import IS_VERCEL, ROOT_DIR as BASE_DIR, WRITABLE_DIR
 DEFAULT_SECURITY_DB_PATH = WRITABLE_DIR / "chatbot.db"
 
 UserRole = Literal["user", "admin"]
@@ -1129,12 +1129,31 @@ class SecurityAuthManager:
         """Issue access JWT + opaque DB-backed rotating refresh token."""
         resolved_role = self._resolve_role_for_user(user_id, explicit_role=role)
         access_token, jti, expires_in = self.create_access_token(user_id=user_id, role=resolved_role)
-        raw_refresh = f"rt_{secrets.token_urlsafe(36)}"
-        rt_hash = hashlib.sha256(raw_refresh.encode("utf-8")).hexdigest()
         rt_id = str(uuid.uuid4())
         fam_id = family_id or str(uuid.uuid4())
-        now_iso = _now_iso()
-        rt_exp = (_now_utc() + timedelta(seconds=get_refresh_token_ttl_seconds())).isoformat(timespec="seconds")
+        now_dt = _now_utc()
+        now_iso = now_dt.isoformat(timespec="seconds")
+        rt_exp_dt = now_dt + timedelta(seconds=get_refresh_token_ttl_seconds())
+        rt_exp = rt_exp_dt.isoformat(timespec="seconds")
+        if IS_VERCEL:
+            raw_refresh = jwt.encode(
+                {
+                    "sub": str(user_id),
+                    "role": resolved_role,
+                    "type": "refresh",
+                    "jti": rt_id,
+                    "fam": fam_id,
+                    "iat": int(now_dt.timestamp()),
+                    "exp": int(rt_exp_dt.timestamp()),
+                },
+                get_jwt_secret(),
+                algorithm="HS256",
+            )
+            if isinstance(raw_refresh, bytes):
+                raw_refresh = raw_refresh.decode("utf-8")
+        else:
+            raw_refresh = f"rt_{secrets.token_urlsafe(36)}"
+        rt_hash = hashlib.sha256(raw_refresh.encode("utf-8")).hexdigest()
 
         with self._lock:
             self._conn.execute(
@@ -1233,6 +1252,35 @@ class SecurityAuthManager:
                 (rt_hash,),
             ).fetchone()
             if row is None:
+                if IS_VERCEL:
+                    try:
+                        r_claims = jwt.decode(
+                            token_val,
+                            get_jwt_secret(),
+                            algorithms=["HS256"],
+                            options={"require": ["sub", "exp", "jti", "type"]},
+                        )
+                        if r_claims.get("type") == "refresh":
+                            r_uid = str(r_claims.get("sub") or "").strip()
+                            if r_uid:
+                                r_role = self._resolve_role_for_user(
+                                    r_uid, explicit_role=r_claims.get("role")
+                                )
+                                new_pair = self.issue_token_pair(
+                                    user_id=r_uid,
+                                    role=r_role,
+                                    family_id=str(r_claims.get("fam") or "") or None,
+                                )
+                                self.record_audit(
+                                    event_type="AUTH_TOKEN_REFRESH",
+                                    outcome="SUCCESS",
+                                    actor_user_id=r_uid,
+                                    role=r_role,
+                                    ip_address=ip_address,
+                                )
+                                return new_pair
+                    except jwt.InvalidTokenError:
+                        pass
                 self.record_audit(
                     event_type="AUTH_REFRESH_INVALID",
                     outcome="FAILURE",
